@@ -89,14 +89,18 @@ jobs:
           ls -la "$OUTDIR"
           APK=$(find "$OUTDIR" -name "*.apk" ! -name "*unsigned*" | head -1)
           echo "Found APK: $APK"
-          cp "$APK" "./TVBox-${{ matrix.flavor }}-${MODE}.apk"
-          ls -la "./TVBox-${{ matrix.flavor }}-${MODE}.apk"
+          mkdir -p ./dist
+          # 文件名带 flavor 和模式，便于 Release 里区分
+          cp "$APK" "./dist/TVBox-${{ matrix.flavor }}-${MODE}.apk"
+          ls -la ./dist/
 
+      # 注意：with: 里只能用 ${{ }} 表达式，shell 变量 $MODE 不会展开，
+      # 所以上传目录用固定的 ./dist，不要在 path 里写 ${MODE}。
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TVBox-${{ matrix.flavor }}-${MODE}-apk
-          path: ./TVBox-${{ matrix.flavor }}-${MODE}.apk
+          name: TVBox-${{ matrix.flavor }}-apk
+          path: ./dist
 
   # 独立发布 job：等 java32/java64 两个都编译成功后统一建 Release，
   # 避免并行 job 同时 create 同一 tag 造成竞争。
