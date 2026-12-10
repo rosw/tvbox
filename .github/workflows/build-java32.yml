@@ -1,4 +1,4 @@
-name: Build java32 + java64 APK
+name: Build java (universal) + java32 + java64 APK
 
 on:
   push:
@@ -14,8 +14,9 @@ jobs:
       SKIP_JDK_VERSION_CHECK: '1'
     strategy:
       fail-fast: false
+      # java=通用包(armeabi-v7a+arm64-v8a)，java32=纯32位，java64=纯64位
       matrix:
-        flavor: [java32, java64]
+        flavor: [java, java32, java64]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -38,7 +39,7 @@ jobs:
       # :pyramid 模块带 Chaquopy(com.chaquo.python)，配置阶段会硬读 local.properties 取 sdk.dir，
       # 裸 checkout 缺该文件会报 "local.properties (No such file or directory)"。
       # setup-android 已导出 ANDROID_HOME，这里据此生成 local.properties（跨平台通用）。
-      # 注：java32/java64 虽不依赖 :pyramid，但 settings.gradle include 了它，配置阶段仍会初始化，
+      # 注：java/java32/java64 虽不依赖 :pyramid，但 settings.gradle include 了它，配置阶段仍会初始化，
       # 因此必须提供有效的 sdk.dir；buildPython 的 Windows 路径只在构建 python variant 时才触发，
       # 编 java 包不会走到。
       - name: Write local.properties
@@ -102,7 +103,7 @@ jobs:
           name: TVBox-${{ matrix.flavor }}-apk
           path: ./dist
 
-  # 独立发布 job：等 java32/java64 两个都编译成功后统一建 Release，
+  # 独立发布 job：等 java/java32/java64 三个都编译成功后统一建 Release，
   # 避免并行 job 同时 create 同一 tag 造成竞争。
   release:
     if: startsWith(github.ref, 'refs/tags/v')
