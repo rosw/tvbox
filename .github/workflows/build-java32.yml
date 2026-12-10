@@ -9,6 +9,9 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      # 新版 sdkmanager 要求 JDK17；已改用 JDK17 构建，此变量仅作兜底
+      SKIP_JDK_VERSION_CHECK: '1'
     strategy:
       fail-fast: false
       matrix:
@@ -17,10 +20,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up JDK 11
+      - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
-          java-version: '11'
+          java-version: '17'
           distribution: 'temurin'
           cache: gradle
 
