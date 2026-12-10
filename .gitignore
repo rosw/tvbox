@@ -1,0 +1,15 @@
+# 签名 keystore（CI 从 Secrets 注入，切勿提交真实文件）
+tvbox-release.jks
+*.jks
+*.keystore
+
+# 构建产物与本地配置
+.gradle/
+build/
+app/build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+ks.b64
+tvbox-release.jks
