@@ -110,14 +110,23 @@ jobs:
       - name: Download all APK artifacts
         uses: actions/download-artifact@v4
         with:
-          pattern: TVBox-*-apk
+          # 不写 pattern：下载本次 run 的全部 artifact；merge-multiple 平铺到同一目录
           path: ./dist
+          merge-multiple: true
 
       - name: List APKs
-        run: find ./dist -name "*.apk" -type f -exec ls -la {} \;
+        run: |
+          mkdir -p ./dist
+          echo "=== workspace tree ==="
+          ls -R ./dist || true
+          find ./dist -name "*.apk" -type f -exec ls -la {} \;
+          # 一个 apk 都没有就直接报错，避免空发布
+          APK_COUNT=$(find ./dist -name "*.apk" -type f | wc -l)
+          echo "APK count: $APK_COUNT"
+          test "$APK_COUNT" -gt 0 || { echo "::error::未下载到任何 apk，请检查 build job 的 Upload APK artifact 是否成功"; exit 1; }
 
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
-          files: ./dist/**/*.apk
+          files: ./dist/*.apk
           name: ${{ github.ref_name }}
