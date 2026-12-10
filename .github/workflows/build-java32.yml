@@ -98,11 +98,26 @@ jobs:
           name: TVBox-${{ matrix.flavor }}-${MODE}-apk
           path: ./TVBox-${{ matrix.flavor }}-${MODE}.apk
 
-      - name: Release on tag
-        if: startsWith(github.ref, 'refs/tags/v')
+  # 独立发布 job：等 java32/java64 两个都编译成功后统一建 Release，
+  # 避免并行 job 同时 create 同一 tag 造成竞争。
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all APK artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: TVBox-*-apk
+          path: ./dist
+
+      - name: List APKs
+        run: find ./dist -name "*.apk" -type f -exec ls -la {} \;
+
+      - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
-          files: ./TVBox-${{ matrix.flavor }}-${MODE}.apk
+          files: ./dist/**/*.apk
           name: ${{ github.ref_name }}
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
