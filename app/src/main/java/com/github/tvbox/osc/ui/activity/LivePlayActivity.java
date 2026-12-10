@@ -1239,6 +1239,12 @@ public class LivePlayActivity extends BaseActivity {
                     return true;
                 }
                 if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT && isFocusInView(mRightEpgList)) {
+                    // 节目单按左键：先把焦点移到左侧日期栏，而不是直接关掉整个 EPG 面板，
+                    // 这样遥控器才能选中历史日期。日期栏再按左键才关闭面板。
+                    focusEpgDateRow();
+                    return true;
+                }
+                if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT && isFocusInView(mEpgDateGridView)) {
                     divLoadEpgLeft(null);
                     return true;
                 }
@@ -1465,6 +1471,16 @@ public class LivePlayActivity extends BaseActivity {
         recyclerView.scrollToPosition(position);
         recyclerView.setSelection(position);
         requestRecyclerItemFocus(recyclerView, position, 0);
+    }
+
+    private void focusEpgDateRow() {
+        if (mEpgDateGridView == null || liveEpgDateAdapter == null || liveEpgDateAdapter.getData() == null
+                || liveEpgDateAdapter.getData().isEmpty()) return;
+        int pos = liveEpgDateAdapter.getSelectedIndex();
+        if (pos < 0 || pos >= liveEpgDateAdapter.getData().size()) {
+            pos = liveEpgDateAdapter.getData().size() - 1;
+        }
+        focusRecyclerPosition(mEpgDateGridView, pos);
     }
 
     private void focusCurrentGroupInMenu() {
@@ -2295,11 +2311,21 @@ public class LivePlayActivity extends BaseActivity {
                         // 错误或播放结束状态：播放器遇到错误或播放完毕时，
                         // 启动自动换源任务，等待3秒后尝试切换至备选源
                         hideSwitchChannelSnapshot();
+                        // 回看(VOD)不参与直播的自动换源/换台：长节目首次解析大 m3u8、
+                        // 首片较大，缓冲慢属正常；播完是正常结束，都不应自动跳到别的台。
+                        if (isBack) {
+                            break;
+                        }
                         mHandler.postDelayed(mConnectTimeoutChangeSourceRun, 3500);
                         break;
                     case VideoView.STATE_PREPARING:
                     case VideoView.STATE_BUFFERING:
                         // 正在准备或缓冲状态：表示当前源正在加载中
+                        // 回看(VOD)首次要解析完整节目列表、拉首片，耗时可能超过直播超时窗口，
+                        // 不在回看状态挂“缓冲超时即换源/换台”的定时器。
+                        if (isBack) {
+                            break;
+                        }
                         mHandler.postDelayed(mConnectTimeoutChangeSourceRun, (Hawk.get(HawkConfig.LIVE_CONNECT_TIMEOUT, 1) + 1) * 5000L);
                         break;
                     default:
@@ -2349,6 +2375,10 @@ public class LivePlayActivity extends BaseActivity {
     private Runnable mConnectTimeoutChangeSourceRun = new Runnable() {
         @Override
         public void run() {
+            // 回看(VOD)兜底：任何路径误触发此回调都不换源、更不切台，避免长节目加载慢被误判超时跳走。
+            if (isBack) {
+                return;
+            }
             if (switchLivePlayerAndReplay()) {
                 return;
             }

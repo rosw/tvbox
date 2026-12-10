@@ -8,8 +8,11 @@ android {
     signingConfigs {
         release {
             if (System.getenv("KEYSTORE_BASE64")) {
+                def raw = System.getenv("KEYSTORE_BASE64").trim()
+                // 去掉换行、空格、% 等所有非 base64 字符，避免粘贴时带入杂质
+                def clean = raw.replaceAll("[^A-Za-z0-9+/=]", "")
                 def ksFile = new File(rootProject.projectDir, "tvbox-release.jks")
-                ksFile.bytes = Base64.getDecoder().decode(System.getenv("KEYSTORE_BASE64"))
+                ksFile.bytes = Base64.getMimeDecoder().decode(clean)
                 storeFile ksFile
                 storePassword System.getenv("KEYSTORE_PASSWORD")
                 keyAlias System.getenv("KEY_ALIAS")
