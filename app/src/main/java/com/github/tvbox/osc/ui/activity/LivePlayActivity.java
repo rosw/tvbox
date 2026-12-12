@@ -153,7 +153,7 @@ public class LivePlayActivity extends BaseActivity {
     private static final int RESOLUTION_INFO_MAX_RETRY = 10;
     private static final long RESOLUTION_INFO_RETRY_DELAY = 300L;
     private static final long RESOLUTION_INFO_HIDE_DELAY = 3000L;
-    private static final String DEFAULT_EPG_ADDRESS = "http://epg.51zmt.top:8000/api/diyp/?ch={name}&date={date}";
+    private static final String DEFAULT_EPG_ADDRESS = "http://epg.cdn.loc.cc/?ch={name}&date={date}";
     private static final Pattern CATCHUP_TOKEN_PATTERN = Pattern.compile("(\\$?\\{[^}]*\\})");
     private static final Pattern CATCHUP_TAG_PATTERN = Pattern.compile("\\{([^}]*)\\}");
     private final Runnable mLoadEpgRun = new Runnable() {
@@ -1631,6 +1631,19 @@ public class LivePlayActivity extends BaseActivity {
         }
         if(livesOBJ.has("logo")){
             logoUrl = livesOBJ.get("logo").getAsString();
+        }
+        // 修复：epgStringAddress 只在 init() 读一次 Hawk，启动时 config 未加载完会回退到不可达的默认地址，
+        // 导致切台后 EPG 面板（日期栏+节目单）全藏。这里在选定/切换源后按当前源重新取 epg。
+        if (livesOBJ.has("epg") && !livesOBJ.get("epg").isJsonNull()) {
+            String epgFromSource = livesOBJ.get("epg").getAsString().trim();
+            if (!epgFromSource.isEmpty()) {
+                epgStringAddress = epgFromSource;
+                Hawk.put(HawkConfig.EPG_URL, epgFromSource);
+            } else {
+                epgStringAddress = getConfiguredEpgAddress();
+            }
+        } else {
+            epgStringAddress = getConfiguredEpgAddress();
         }
         if(type.equals("3")){
             String py_jar="";
