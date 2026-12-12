@@ -567,8 +567,29 @@ public class LivePlayActivity extends BaseActivity {
             showBottomEpg();
             return;
         }
-        updateEpgPanelState(false);
+        // 修复：请求期间不要把整个 EPG 面板（含日期栏）清空，否则点一下历史日期日期栏就消失，
+        // 要重新唤起选台才回来。这里只保证面板容器可见、日期栏保留，节目单区留空等待返回。
+        keepEpgPanelVisible();
         requestEpg(url, date, channelNameReal, finalEpgTagName, savedEpgKey, epgQueryNames, timeFormat, 0);
+    }
+
+    // 请求进行中 / 失败 / 空响应：若当前已在 EPG 面板，保留日期栏与面板容器、仅清空节目单，
+    // 不隐藏日期栏；若用户还在频道列表视图，不主动切到 EPG 面板，避免误跳转。
+    private void keepEpgPanelVisible() {
+        boolean onEpgPanel = divEpg != null && divEpg.getVisibility() == View.VISIBLE;
+        if (!onEpgPanel) return; // 用户在频道列表，请求中不要强行切视图
+        if (mEpgDateGridView != null) {
+            mEpgDateGridView.setVisibility(View.VISIBLE);
+        }
+        if (mRightEpgList != null) {
+            mRightEpgList.setVisibility(View.VISIBLE);
+        }
+        if (txtNoEpg != null) {
+            txtNoEpg.setVisibility(View.GONE);
+        }
+        if (epgListAdapter != null) {
+            epgListAdapter.setNewData(new ArrayList<Epginfo>());
+        }
     }
 
     private String buildEpgUrl(String address, String epgTagName, Date date, SimpleDateFormat timeFormat) {
@@ -673,7 +694,8 @@ public class LivePlayActivity extends BaseActivity {
         if (requestDefaultEpgOnFailure(date, channelNameReal, finalEpgTagName, savedEpgKey, epgQueryNames, timeFormat, queryIndex)) {
             return;
         }
-        updateEpgPanelState(false);
+        // 失败兜底：保留日期栏，仅清空节目单，避免日期栏随请求一起消失
+        keepEpgPanelVisible();
 //        showEpg(date, new ArrayList<>());
 //        showBottomEpg();
     }
@@ -682,7 +704,7 @@ public class LivePlayActivity extends BaseActivity {
                                       String savedEpgKey, ArrayList<String> epgQueryNames, SimpleDateFormat timeFormat, int queryIndex) {
         if (!isCurrentEpgRequest(savedEpgKey)) return;
         if (paramString == null || paramString.trim().isEmpty()) {
-            updateEpgPanelState(false);
+            keepEpgPanelVisible();
             return;
         }
         LOG.i("echo-epgTagName:" + channelNameReal);
@@ -1904,6 +1926,77 @@ public class LivePlayActivity extends BaseActivity {
         } else {
             getEpg(new Date());
         }
+        // 换台后并发预载全部 6 天节目单，写入本地缓存；之后点日期直接命中、不再发请求闪空。
+        prefetchEpgForAllDays();
+    }
+
+    // 换台后并发预载当前频道 6 天节目单。只写 hsEpg 缓存，不改动当前面板。
+    private void prefetchEpgForAllDays() {
+        if (!hasEpgAddress() || channel_Name == null || liveEpgDateAdapter == null) return;
+        if (epgStringAddress == null || epgStringAddress.isEmpty()) return;
+        if (liveEpgDateAdapter.getData() == null || liveEpgDateAdapter.getData().isEmpty()) return;
+        final String channelName = channel_Name.getChannelName();
+        String channelNameReal = normalizeEpgChannelName(getFirstPartBeforeSpace(channelName));
+        final String finalEpgTagName = channelNameReal;
+        @SuppressLint("SimpleDateFormat") final SimpleDateFormat timeFormat = new SimpleDateFormat("yyyy-MM-dd");
+        timeFormat.setTimeZone(TimeZone.getTimeZone("GMT+8:00"));
+        ArrayList<String> epgQueryNames = buildEpgQueryNames(channelName, channelNameReal, finalEpgTagName);
+
+        for (int i = 0; i < liveEpgDateAdapter.getData().size(); i++) {
+            final LiveEpgDate epgDate = liveEpgDateAdapter.getData().get(i);
+            final Date date = epgDate.getDateParamVal();
+            if (date == null) continue;
+            final String savedEpgKey = channelName + "_" + epgDate.getDatePresented();
+            if (hsEpg.containsKey(savedEpgKey)) continue; // 已有缓存不重复拉
+            final String url = buildEpgUrl(epgStringAddress, epgQueryNames.get(0), date, timeFormat);
+            prefetchEpgOneDay(url, date, savedEpgKey, channelNameReal, epgQueryNames, timeFormat);
+        }
+    }
+
+    // 后台预载单日：成功只写缓存，失败静默，不触发面板显隐/切换。
+    private void prefetchEpgOneDay(String url, Date date, String savedEpgKey, String channelNameReal,
+                                   ArrayList<String> epgQueryNames, SimpleDateFormat timeFormat) {
+        okhttp3.OkHttpClient client = OkGoHelper.getDefaultClient();
+        if (client == null) client = com.github.catvod.net.OkHttp.client();
+        client.newCall(new okhttp3.Request.Builder().url(url).build()).enqueue(new okhttp3.Callback() {
+            @Override
+            public void onFailure(okhttp3.Call call, IOException e) {
+                // 预载失败静默，不影响当前正在看的当天节目单
+            }
+
+            @Override
+            public void onResponse(okhttp3.Call call, okhttp3.Response response) throws IOException {
+                if (response.code() != 200) {
+                    response.close();
+                    return;
+                }
+                final String body;
+                try {
+                    body = response.body() != null ? response.body().string() : "";
+                } finally {
+                    response.close();
+                }
+                mHandler.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        ArrayList<Epginfo> arrayList = new ArrayList<Epginfo>();
+                        try {
+                            if (isXmlEpgResponse(body)) {
+                                arrayList = parseXmlEpg(body, channelNameReal, date);
+                            } else if (body.contains("epg_data") || body.trim().startsWith("{")) {
+                                arrayList = parseJsonEpg(body, date);
+                            }
+                        } catch (JSONException jSONException) {
+                            jSONException.printStackTrace();
+                        }
+                        // 预载期间频道可能已切换，key 对不上就丢弃，避免污染
+                        if (channel_Name != null && savedEpgKey.startsWith(channel_Name.getChannelName() + "_")) {
+                            hsEpg.put(savedEpgKey, arrayList);
+                        }
+                    }
+                });
+            }
+        });
     }
 
     private boolean hasCurrentEpgCache() {
